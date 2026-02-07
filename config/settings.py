@@ -121,6 +121,7 @@ class Settings:
 
     # Logging
     log_level: str = "INFO"
+    log_file: str | None = None
 
     @staticmethod
     def from_env() -> "Settings":
@@ -145,6 +146,7 @@ class Settings:
             allowed_file_types=allowed,
             arxiv_api_enabled=_as_bool(_env("ARXIV_API_ENABLED"), default=True),
             log_level=_env("LOG_LEVEL") or "INFO",
+            log_file=_env("LOG_FILE"),
         )
 
     def ensure_directories(self) -> None:
