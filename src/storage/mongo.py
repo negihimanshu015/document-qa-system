@@ -1,10 +1,7 @@
-"""MongoDB-backed document and vector storage."""
-
 from __future__ import annotations
 
 import logging
 import re
-from dataclasses import asdict
 from typing import Any, List, Optional
 
 import gridfs
@@ -12,8 +9,8 @@ import pymongo
 from pymongo.collection import Collection
 from pymongo.database import Database
 
-from src.storage.document_store import DocSummary, DocumentStore, SearchHit
-from src.storage.vector_store import VectorStore, VectorSearchResult
+from src.storage.base import DocSummary, DocumentStore, SearchHit, DocumentStoreError
+from src.storage.vector_store import VectorSearchResult
 
 logger = logging.getLogger(__name__)
 
@@ -26,13 +23,8 @@ class MongoVectorStore:
 
     def __init__(self, db: Database, collection_name: str = "vectors") -> None:
         self._collection: Collection = db[collection_name]
-        # We reuse the local VectorStore logic for the in-memory index
-        # But we need to initialize it without a file path since we load from Mongo
-        # A bit of a hack: we'll use a temporary in-memory FAISS index wrapper
-        # or just reuse the logic. Let's reuse the logic by creating a dummy path
-        # or better, instantiating a VectorStore and manually populating it.
-        # Actually, VectorStore takes a path. Let's just use a transient one or internal logic.
-        # For simplicity, let's just use faiss directly here to avoid file dependencies.
+        
+        # We reuse the FAISS logic for in-memory index
         import faiss
         import numpy as np
         
@@ -140,6 +132,10 @@ class MongoDocumentStore:
         
         # Initialize vector store
         self._vector_store = MongoVectorStore(self._db)
+        
+        # Create index on doc_id
+        self._collection.create_index("doc_id", unique=True)
+
 
     def get(self, doc_id: str) -> dict | None:
         doc = self._collection.find_one({"doc_id": doc_id})
@@ -172,11 +168,14 @@ class MongoDocumentStore:
             # Images metadata is already in 'extracted' if processed
         }
         
-        self._collection.replace_one(
-            {"doc_id": doc_id}, 
-            payload, 
-            upsert=True
-        )
+        try:
+            self._collection.replace_one(
+                {"doc_id": doc_id}, 
+                payload, 
+                upsert=True
+            )
+        except Exception as e:
+            raise DocumentStoreError(f"Mongo save failed: {e}") from e
 
         # 2. Add to VectorStore
         metadatas = []
@@ -267,12 +266,15 @@ class MongoDocumentStore:
         meta["doc_id"] = doc_id
         meta["artifact_name"] = artifact_name
         
-        self._fs.put(
-            data, 
-            filename=filename, 
-            metadata=meta
-        )
-        logger.debug(f"Saved artifact {filename} to GridFS")
+        try:
+            self._fs.put(
+                data, 
+                filename=filename, 
+                metadata=meta
+            )
+            logger.debug(f"Saved artifact {filename} to GridFS")
+        except Exception as e:
+            raise DocumentStoreError(f"Mongo artifact save failed: {e}") from e
 
     def get_artifact(self, doc_id: str, artifact_name: str) -> bytes | None:
         """Retrieve artifact from GridFS."""

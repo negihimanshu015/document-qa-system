@@ -1,72 +1,14 @@
-"""Document storage and retrieval for ingested PDFs."""
-
-
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import json
 import logging
-from typing import Any, List, Optional, Protocol, runtime_checkable
+from pathlib import Path
+from typing import Any, List
 
+from src.storage.base import DocumentStoreError, DocSummary, SearchHit, DocumentStore
 from src.storage.vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class DocSummary:
-    doc_id: str
-    title: str | None
-    author: str | None
-    page_count: int
-
-
-@dataclass(frozen=True, slots=True)
-class SearchHit:
-    doc_id: str
-    snippet: str
-    title: str | None
-
-
-@runtime_checkable
-class DocumentStore(Protocol):
-    """Interface for document storage backends."""
-
-    def get(self, doc_id: str) -> dict | None:
-        ...
-
-    def save_document(
-        self,
-        doc_id: str,
-        parsed: Any,
-        extracted: dict,
-        embeddings: List[List[float]],
-        chunks: List[str],
-    ) -> None:
-        ...
-
-    def list_docs(self) -> list[DocSummary]:
-        ...
-
-    def search(self, query: str, *, limit: int = 10) -> list[SearchHit]:
-        ...
-
-    def search_semantic(self, query_projection: List[float], k: int = 5) -> list[SearchHit]:
-        ...
-
-    def save_artifact(self, doc_id: str, artifact_name: str, data: bytes, metadata: dict | None = None) -> None:
-        """Save a binary artifact (e.g. image) associated with a document."""
-        ...
-
-    def get_artifact(self, doc_id: str, artifact_name: str) -> bytes | None:
-        """Retrieve a binary artifact."""
-        ...
-
-
-class DocumentStoreError(RuntimeError):
-    """Raised when a store operation fails."""
-
 
 class LocalDocumentStore:
     """
@@ -79,15 +21,22 @@ class LocalDocumentStore:
         # Initialize VectorStore in the same directory
         self._vector_store = VectorStore(self._root / "vectors")
         self._artifacts_root = self._root / "artifacts"
+        self._ensure_dirs()
 
     def _ensure_dirs(self) -> None:
         self._root.mkdir(parents=True, exist_ok=True)
         self._artifacts_root.mkdir(parents=True, exist_ok=True)
 
-    def get(self, doc_id: str) -> dict | None:
+    def save(self, doc_id: str, data: dict[str, Any]) -> None:
+        path = self._root / f"{doc_id}.json"
+        try:
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            logger.error("Failed to save doc %s locally: %s", doc_id, e)
+            raise DocumentStoreError(f"Local save failed: {e}") from e
+
+    def get(self, doc_id: str) -> dict[str, Any] | None:
         """Return full document payload (doc_id, title, author, subject, page_count, full_text, page_texts) or None."""
-        # Check if dir exists first to avoid creating it just for a get check?
-        # Actually standard get doesn't need to create dirs if they don't exist.
         if not self._root.is_dir():
              return None
         
@@ -130,10 +79,6 @@ class LocalDocumentStore:
         path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
         # 2. Add to VectorStore
-        # We need to map each embedding to the doc_id and the specific chunk text
-        # For simplicity, we'll store the chunk text in metadata for now, 
-        # or just the doc_id and use the text from the JSON (if we can map back).
-        # Storing chunk text in metadata is easier for retrieval.
         metadatas = []
         for i, (emb, chunk) in enumerate(zip(embeddings, chunks)):
              metadatas.append({
@@ -182,7 +127,9 @@ class LocalDocumentStore:
                 doc_id = data.get("doc_id", path.stem)
                 title = data.get("title")
                 full_text = data.get("full_text") or ""
-                if q not in full_text.lower():
+                # Search in full_text OR title
+                text_to_search = (full_text + " " + (title or "")).lower()
+                if q not in text_to_search:
                     continue
                 idx = full_text.lower().find(q)
                 start = max(0, idx - snippet_len // 2)

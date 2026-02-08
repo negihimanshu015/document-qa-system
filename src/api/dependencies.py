@@ -2,8 +2,11 @@ from fastapi import Depends, Request, HTTPException, Security, status
 from fastapi.security import APIKeyHeader
 from config.settings import Settings, get_settings
 from src.llm.gemini_client import GeminiClient
-from src.storage.document_store import DocumentStore, LocalDocumentStore
+from src.storage.base import DocumentStore
+from src.storage.local import LocalDocumentStore
 from src.storage.mongo import MongoDocumentStore
+from src.storage.hybrid import HybridDocumentStore
+from src.llm.embedding import EmbeddingModel
 
 _api_key_header = APIKeyHeader(name="x-api-key", auto_error=False)
 
@@ -34,14 +37,18 @@ def get_gemini_client(request: Request) -> GeminiClient:
     return request.app.state.gemini_client
 
 
-def get_embedding_model(request: Request) -> "EmbeddingModel":  # type: ignore
+def get_embedding_model(request: Request) -> EmbeddingModel:
     return request.app.state.embedding_model
 
 
 def get_document_store(settings: Settings = Depends(get_app_settings)) -> DocumentStore:
+    local_store = LocalDocumentStore(settings.storage_path)
+
     if settings.storage_type.lower() == "mongodb":
         if not settings.mongo_uri or not settings.mongo_database:
-             raise RuntimeError("MONGO_URI and MONGO_DATABASE must be set when STORAGE_TYPE is mongodb")
-        return MongoDocumentStore(settings.mongo_uri, settings.mongo_database)
+            raise RuntimeError("MONGODB_URI and MONGODB_DB_NAME must be set when STORAGE_TYPE is mongodb")
+        
+        mongo_store = MongoDocumentStore(settings.mongo_uri, settings.mongo_database)
+        return HybridDocumentStore(primary=mongo_store, secondary=local_store)
     
-    return LocalDocumentStore(settings.storage_path)
+    return local_store

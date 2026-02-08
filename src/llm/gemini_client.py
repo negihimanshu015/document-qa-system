@@ -176,9 +176,7 @@ def _extract_response(payload: Mapping[str, Any]) -> GeminiResponse:
             texts.append(text)
 
     if not texts:
-        # It's possible to have empty text explicitly, but usually parts has something.
-        # If we found no function call and no text, it's an issue unless safety blocked it.
-        # For now, return empty text.
+        # No text found, return empty string.
         return GeminiResponse(text="")
 
     return GeminiResponse(text="".join(texts))

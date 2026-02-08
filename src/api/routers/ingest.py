@@ -12,7 +12,7 @@ from config.settings import Settings
 from src.api.dependencies import get_app_settings, get_document_store, get_embedding_model
 from src.extraction.content_extractor import extract_content
 from src.ingestion.pdf_parser import PDFParserError, ParsedPDF, parse_pdf
-from src.storage.document_store import DocumentStore
+from src.storage.base import DocumentStore
 from src.llm.embedding import EmbeddingModel
 
 logger = logging.getLogger(__name__)
