@@ -1,33 +1,11 @@
-"""Document storage and retrieval for ingested PDFs."""
-
-from __future__ import annotations
-
-from dataclasses import dataclass
-from pathlib import Path
 import json
 import logging
+from pathlib import Path
+from typing import Any
+
+from .base import DocumentStoreError, DocSummary, SearchHit
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class DocSummary:
-    doc_id: str
-    title: str | None
-    author: str | None
-    page_count: int
-
-
-@dataclass(frozen=True, slots=True)
-class SearchHit:
-    doc_id: str
-    snippet: str
-    title: str | None
-
-
-class DocumentStoreError(RuntimeError):
-    """Raised when a store operation fails."""
-
 
 class LocalDocumentStore:
     """
@@ -37,8 +15,17 @@ class LocalDocumentStore:
 
     def __init__(self, storage_path: Path) -> None:
         self._root = Path(storage_path)
+        self._root.mkdir(parents=True, exist_ok=True)
 
-    def get(self, doc_id: str) -> dict | None:
+    def save(self, doc_id: str, data: dict[str, Any]) -> None:
+        path = self._root / f"{doc_id}.json"
+        try:
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            logger.error("Failed to save doc %s locally: %s", doc_id, e)
+            raise DocumentStoreError(f"Local save failed: {e}") from e
+
+    def get(self, doc_id: str) -> dict[str, Any] | None:
         """Return full document payload (doc_id, title, author, subject, page_count, full_text, page_texts) or None."""
         path = self._root / f"{doc_id}.json"
         if not path.is_file():
@@ -86,7 +73,9 @@ class LocalDocumentStore:
                 doc_id = data.get("doc_id", path.stem)
                 title = data.get("title")
                 full_text = data.get("full_text") or ""
-                if q not in full_text.lower():
+                # Search in full_text OR title
+                text_to_search = (full_text + " " + (title or "")).lower()
+                if q not in text_to_search:
                     continue
                 idx = full_text.lower().find(q)
                 start = max(0, idx - snippet_len // 2)

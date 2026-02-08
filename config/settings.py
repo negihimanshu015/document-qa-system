@@ -111,6 +111,8 @@ class Settings:
     storage_type: str = "local"
     storage_path: Path = Path("./data/documents")
     vector_store_path: Path = Path("./data/vectors")
+    mongodb_uri: str | None = None
+    mongodb_db_name: str = "doc_qa"
 
     # Security / limits
     max_file_size_mb: int = 50
@@ -142,6 +144,8 @@ class Settings:
             storage_type=_env("STORAGE_TYPE") or "local",
             storage_path=_as_path(_env("STORAGE_PATH"), default="./data/documents"),
             vector_store_path=_as_path(_env("VECTOR_STORE_PATH"), default="./data/vectors"),
+            mongodb_uri=_env("MONGODB_URI"),
+            mongodb_db_name=_env("MONGODB_DB_NAME") or "doc_qa",
             max_file_size_mb=_as_int(_env("MAX_FILE_SIZE_MB"), default=50, min_value=1),
             allowed_file_types=allowed,
             arxiv_api_enabled=_as_bool(_env("ARXIV_API_ENABLED"), default=True),
