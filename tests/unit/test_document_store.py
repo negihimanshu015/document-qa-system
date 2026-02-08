@@ -3,7 +3,8 @@ import json
 import pytest
 from pathlib import Path
 
-from src.storage.document_store import LocalDocumentStore, DocSummary, SearchHit
+from src.storage.local import LocalDocumentStore
+from src.storage.base import DocSummary, SearchHit
 
 
 @pytest.fixture

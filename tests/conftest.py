@@ -11,7 +11,7 @@ from config.settings import Settings, get_settings
 from src.api.main import app
 from src.llm.gemini_client import GeminiClient, GeminiResponse
 from src.llm.embedding import EmbeddingModel
-from src.storage.document_store import LocalDocumentStore
+from src.storage.local import LocalDocumentStore
 
 # --- Mocks ---
 

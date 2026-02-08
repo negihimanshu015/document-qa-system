@@ -129,8 +129,14 @@ Live search and Q&A on arXiv papers.
 
 Run the comprehensive test suite to verify functionality:
 ```bash
-pytest
+$env:PYTHONPATH = "."; pytest
 ```
+
+For verbose output:
+```bash
+$env:PYTHONPATH = "."; pytest -v
+```
+
 *Tests cover ingestion logic, API endpoints, rate limiting, and vector store operations.*
 
 ## Security & Optimization
