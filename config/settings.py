@@ -111,8 +111,11 @@ class Settings:
     storage_type: str = "local"
     storage_path: Path = Path("./data/documents")
     vector_store_path: Path = Path("./data/vectors")
+    mongo_uri: str | None = None
+    mongo_database: str | None = None
 
     # Security / limits
+    app_api_key: str | None = None
     max_file_size_mb: int = 50
     allowed_file_types: tuple[str, ...] = ("pdf",)
 
@@ -122,6 +125,8 @@ class Settings:
     # Logging
     log_level: str = "INFO"
     log_file: str | None = None
+    log_max_bytes: int = 10_485_760  # 10MB
+    log_backup_count: int = 3
 
     @staticmethod
     def from_env() -> "Settings":
@@ -133,21 +138,27 @@ class Settings:
 
         return Settings(
             gemini_api_key=_required("GEMINI_API_KEY"),
-            gemini_model=_env("GEMINI_MODEL") or "gemini-pro",
+            app_api_key=_env("APP_API_KEY"),
+            gemini_model=_env("GEMINI_MODEL"),
             max_tokens=_as_int(_env("MAX_TOKENS"), default=8192, min_value=1),
             temperature=_as_float(_env("TEMPERATURE"), default=0.1, min_value=0.0, max_value=2.0),
             api_host=_env("API_HOST") or "0.0.0.0",
             api_port=_as_int(_env("API_PORT"), default=8000, min_value=1),
             api_reload=_as_bool(_env("API_RELOAD"), default=False),
             storage_type=_env("STORAGE_TYPE") or "local",
-            storage_path=_as_path(_env("STORAGE_PATH"), default="./data/documents"),
+            storage_path=_as_path(_env("STORAGE_PATH"), default="./data/documents"),            
             vector_store_path=_as_path(_env("VECTOR_STORE_PATH"), default="./data/vectors"),
+            mongo_uri=_env("MONGO_URI") or _env("MONGODB_URI"),
+            mongo_database=_env("MONGO_DATABASE") or _env("MONGODB_DB_NAME"),
             max_file_size_mb=_as_int(_env("MAX_FILE_SIZE_MB"), default=50, min_value=1),
             allowed_file_types=allowed,
             arxiv_api_enabled=_as_bool(_env("ARXIV_API_ENABLED"), default=True),
             log_level=_env("LOG_LEVEL") or "INFO",
             log_file=_env("LOG_FILE"),
+            log_max_bytes=_as_int(_env("LOG_MAX_BYTES"), default=10_485_760, min_value=1024),
+            log_backup_count=_as_int(_env("LOG_BACKUP_COUNT"), default=3, min_value=0),
         )
+        
 
     def ensure_directories(self) -> None:
         """Create local storage directories when using filesystem-backed storage."""

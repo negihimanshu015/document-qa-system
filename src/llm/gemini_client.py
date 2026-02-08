@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
 import logging
 
 import httpx
+import inspect
 
 from config.settings import get_settings, SettingsError
 
@@ -64,8 +65,9 @@ class GeminiClient:
 
     async def generate_content(
         self,
-        prompt: str,
+        prompt: str | None = None,
         *,
+        contents: List[Dict[str, Any]] | None = None,
         system_instruction: Optional[str] = None,
         tools: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
@@ -73,27 +75,32 @@ class GeminiClient:
         extra_metadata: Optional[Mapping[str, Any]] = None,
     ) -> GeminiResponse:
         """
-        Generate content (text or function call) given a user prompt.
+        Generate content (text or function call) given a prompt or conversation history.
         """
 
         url = f"/models/{self._config.model}:generateContent"
 
-        contents: List[Dict[str, Any]] = []
+        final_contents: List[Dict[str, Any]] = []
 
         if system_instruction:
-            contents.append(
+            final_contents.append(
                 {
                     "role": "user",
                     "parts": [{"text": system_instruction}],
                 }
             )
 
-        contents.append(
-            {
-                "role": "user",
-                "parts": [{"text": prompt}],
-            }
-        )
+        if contents:
+            final_contents.extend(contents)
+        elif prompt:
+            final_contents.append(
+                {
+                    "role": "user",
+                    "parts": [{"text": prompt}],
+                }
+            )
+        else:
+             raise ValueError("Either prompt or contents must be provided.")
 
         payload: Dict[str, Any] = {}
 
@@ -105,7 +112,7 @@ class GeminiClient:
             "temperature": temperature if temperature is not None else self._config.temperature,
         }
 
-        payload["contents"] = contents
+        payload["contents"] = final_contents
         payload["generationConfig"] = generation_config
 
         if extra_metadata:
@@ -128,6 +135,10 @@ class GeminiClient:
             raise GeminiClientError(f"Gemini client error ({response.status_code})")
 
         data = response.json()
+        # `response.json()` may be a coroutine when the response is a mock
+        # (e.g. AsyncMock in tests). If so, await it to get the actual payload.
+        if inspect.isawaitable(data):
+            data = await data
         try:
             return _extract_response(data)
         except KeyError as exc:
