@@ -6,9 +6,10 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from config.settings import Settings
-from src.api.dependencies import get_app_settings
+from src.api.dependencies import get_app_settings, get_document_store
 from src.extraction.content_extractor import extract_content
 from src.ingestion.pdf_parser import PDFParserError, ParsedPDF, parse_pdf
+from src.storage import DocumentStore
 
 logger = logging.getLogger(__name__)
 
@@ -19,28 +20,11 @@ ALLOWED_CONTENT_TYPE = "application/pdf"
 ALLOWED_EXTENSION = ".pdf"
 
 
-def _save_parsed(doc_id: str, parsed: ParsedPDF, extracted: dict, storage_path: Path) -> None:
-    path = storage_path / f"{doc_id}.json"
-    payload = {
-        "doc_id": doc_id,
-        "title": parsed.title,
-        "author": parsed.author,
-        "subject": parsed.subject,
-        "page_count": parsed.page_count,
-        "full_text": parsed.full_text,
-        "page_texts": list(parsed.page_texts),
-        "abstract": extracted.get("abstract"),
-        "sections": extracted.get("sections", []),
-        "tables": extracted.get("tables", []),
-        "references": extracted.get("references", []),
-    }
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-
-
 @router.post("/ingest", tags=["documents"])
 async def ingest(
     file: UploadFile = File(...),
     settings: Settings = Depends(get_app_settings),
+    store: DocumentStore = Depends(get_document_store),
 ) -> dict[str, str | int | None]:
     if not file.filename or not file.filename.lower().endswith(ALLOWED_EXTENSION):
         raise HTTPException(400, "Only PDF files are allowed")
@@ -68,7 +52,24 @@ async def ingest(
     }
 
     doc_id = str(uuid.uuid4())
-    _save_parsed(doc_id, parsed, extracted_payload, settings.storage_path)
+    
+    
+    payload = {
+        "doc_id": doc_id,
+        "title": parsed.title,
+        "author": parsed.author,
+        "subject": parsed.subject,
+        "page_count": parsed.page_count,
+        "full_text": parsed.full_text,
+        "page_texts": list(parsed.page_texts),
+        "abstract": extracted_payload["abstract"],
+        "sections": extracted_payload["sections"],
+        "tables": extracted_payload["tables"],
+        "references": extracted_payload["references"],
+    }
+    
+    store.save(doc_id, payload)
+    
     logger.info("Ingested doc_id=%s pages=%s", doc_id, parsed.page_count)
 
     return {

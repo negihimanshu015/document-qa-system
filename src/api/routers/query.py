@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from config.settings import Settings
 from src.api.dependencies import get_app_settings, get_gemini_client, get_document_store
 from src.llm.gemini_client import GeminiClient, GeminiClientError
-from src.storage.document_store import LocalDocumentStore
+from src.storage import DocumentStore
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ class QueryRequest(BaseModel):
     doc_id: str | None = None
 
 
-def _build_query_context(store: LocalDocumentStore, query: str, doc_id: str | None) -> str:
+def _build_query_context(store: DocumentStore, query: str, doc_id: str | None) -> str:
     if doc_id:
         doc = store.get(doc_id)
         if not doc:
@@ -47,7 +47,7 @@ def _build_query_context(store: LocalDocumentStore, query: str, doc_id: str | No
 async def query(
     body: QueryRequest,
     settings: Settings = Depends(get_app_settings),
-    store: LocalDocumentStore = Depends(get_document_store),
+    store: DocumentStore = Depends(get_document_store),
     client: GeminiClient = Depends(get_gemini_client),
 ) -> dict[str, str]:
     q = (body.query or "").strip()
